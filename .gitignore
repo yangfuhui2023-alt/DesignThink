@@ -1,0 +1,10 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# 运行时产生的临时预览/下载文件
+work/
+
+# 系统
+.DS_Store

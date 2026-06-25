@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频剪片 · 截帧</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #ffffff; color: #111;
+    font-family: -apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+    display: flex; align-items: flex-start; justify-content: center;
+  }
+
+  /* ---------- 首页:白底,中间一个输入框 ---------- */
+  #home {
+    width: 100%; max-width: 640px; padding: 24px; text-align: center;
+    min-height: 100vh; display: flex; flex-direction: column; justify-content: center;
+  }
+  #home h1 { font-size: 22px; font-weight: 600; margin: 0 0 6px; }
+  #home p  { color: #888; font-size: 13px; margin: 0 0 28px; }
+  .box {
+    display: flex; gap: 8px; border: 1px solid #e3e3e3; border-radius: 14px;
+    padding: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.06);
+  }
+  .box input { flex: 1; border: none; outline: none; font-size: 16px; padding: 12px 14px; background: transparent; }
+  .box button { border: none; background: #111; color: #fff; font-size: 15px; padding: 0 22px; border-radius: 10px; cursor: pointer; }
+  .box button:disabled { background: #bbb; cursor: default; }
+  #hint { margin-top: 14px; font-size: 13px; min-height: 18px; }
+  #hint.err { color: #d00; }
+
+  /* ---------- 编辑器 ---------- */
+  #editor { display: none; width: 100%; max-width: 760px; padding: 16px 20px 60px; }
+  #editor.active { display: flex; flex-direction: column; }
+  #home.hidden { display: none; }
+
+  .topbar { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .topbar .title { font-weight: 600; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .link { color: #2563eb; cursor: pointer; font-size: 13px; white-space: nowrap; }
+
+  video { display: block; margin: 0 auto; max-width: 100%; max-height: 56vh; width: auto; height: auto; border-radius: 12px; background: #000; }
+
+  /* 逐帧微调小条 */
+  .nudge { display: flex; gap: 8px; justify-content: center; align-items: center; margin: 10px 0 4px; color:#888; font-size:12px;}
+  .nudge button { border: 1px solid #e0e0e0; background:#fafafa; border-radius: 8px; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+
+  /* 两张大卡片:截图 / 剪片段 */
+  .card { border: 1px solid #ececec; border-radius: 14px; padding: 16px 18px; margin-top: 14px; }
+  .card h3 { margin: 0 0 4px; font-size: 16px; display:flex; align-items:center; gap:8px;}
+  .card .desc { color:#888; font-size: 13px; margin: 0 0 14px; }
+  .step { color:#bbb; font-weight:700; }
+
+  .bigbtn { width: 100%; border: none; border-radius: 12px; padding: 15px; font-size: 16px; font-weight: 600; color:#fff; cursor: pointer; }
+  .bigbtn:active { transform: translateY(1px); }
+  .bigbtn.shot { background: #16a34a; }   /* 截图 绿 */
+  .bigbtn.cut  { background: #2563eb; }    /* 剪片 蓝 */
+  .bigbtn:disabled { background:#cfcfcf; cursor:default; }
+
+  /* 片段选择时间轴 */
+  .tl-wrap { margin: 6px 0 14px; }
+  .tl { position: relative; height: 46px; background: #f0f0f0; border-radius: 10px; touch-action: none; user-select:none; }
+  .tl-sel { position: absolute; top:0; bottom:0; background: rgba(37,99,235,.22); border-left:2px solid #2563eb; border-right:2px solid #2563eb; }
+  .tl-handle { position: absolute; top:-4px; width: 18px; height: 54px; margin-left:-9px; background:#2563eb; border-radius: 6px; cursor: ew-resize; box-shadow: 0 1px 4px rgba(0,0,0,.25);}
+  .tl-handle::after { content:""; position:absolute; left:7px; top:18px; width:4px; height:18px; border-left:1px solid rgba(255,255,255,.7); border-right:1px solid rgba(255,255,255,.7);}
+  .tl-play { position:absolute; top:-4px; bottom:-4px; width:2px; background:#111; pointer-events:none; }
+  .seltimes { display:flex; justify-content:space-between; font-size:13px; color:#444; margin-bottom:10px; }
+  .seltimes .set { color:#2563eb; cursor:pointer; }
+  .selinfo { font-weight:600; }
+
+  #log { margin-top: 14px; font-size: 13px; color: #16a34a; min-height: 18px; text-align:center;}
+  #log.err { color:#d00; }
+</style>
+</head>
+<body>
+
+  <!-- 首页 -->
+  <div id="home">
+    <h1>视频剪片 · 截帧</h1>
+    <p>粘贴视频链接，在浏览器里找到那一刻，剪片段或截帧用于 PPT / Keynote</p>
+    <form class="box" id="form">
+      <input id="url" type="url" placeholder="粘贴视频链接，回车开始" autofocus>
+      <button type="submit" id="go">开始</button>
+    </form>
+    <div id="hint"></div>
+  </div>
+
+  <!-- 编辑器 -->
+  <div id="editor">
+    <div class="topbar">
+      <span class="title" id="vtitle"></span>
+      <span class="link" id="back">↩ 换个链接</span>
+    </div>
+
+    <video id="v" controls preload="auto"></video>
+    <div class="nudge">
+      <button id="prev">◀ 上一帧</button>
+      <span>拖动上方进度条找画面，需要精确就一帧一帧调</span>
+      <button id="next">下一帧 ▶</button>
+    </div>
+
+    <!-- 截图卡 -->
+    <div class="card">
+      <h3>📸 截图（保存当前这一帧）</h3>
+      <p class="desc"><span class="step">①</span> 把视频停在你想要的画面 → <span class="step">②</span> 点下面按钮，存成图片</p>
+      <button class="bigbtn shot" id="grab">📸 保存当前画面为图片</button>
+    </div>
+
+    <!-- 剪片段卡 -->
+    <div class="card">
+      <h3>✂️ 剪片段（保存一小段视频）</h3>
+      <p class="desc"><span class="step">①</span> 拖动下方蓝色把手框出想要的片段 → <span class="step">②</span> 点按钮导出</p>
+      <div class="tl-wrap">
+        <div class="tl" id="tl">
+          <div class="tl-sel" id="tlSel"></div>
+          <div class="tl-play" id="tlPlay"></div>
+          <div class="tl-handle" id="hStart" style="left:0%"></div>
+          <div class="tl-handle" id="hEnd" style="left:100%"></div>
+        </div>
+      </div>
+      <div class="seltimes">
+        <span><span class="set" id="setIn">把起点设到当前画面</span></span>
+        <span class="selinfo" id="selInfo">已选 0:00 – 0:00（0 秒）</span>
+        <span><span class="set" id="setOut">把终点设到当前画面</span></span>
+      </div>
+      <button class="bigbtn cut" id="clip">✂️ 导出选中的片段</button>
+    </div>
+
+    <div id="log"></div>
+  </div>
+
+<script>
+const $ = s => document.querySelector(s);
+let SID=null, FPS=25, DUR=0, IN=0, OUT=0;
+const home=$('#home'), editor=$('#editor'), hint=$('#hint'), v=$('#v'), tl=$('#tl');
+
+/* ---------- 加载 ---------- */
+$('#form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const url = $('#url').value.trim();
+  if (!url) return;
+  setHint('正在取视频，请稍候…(首次较慢)', false);
+  $('#go').disabled = true;
+  try {
+    const r = await fetch('/api/load', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url})});
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || '加载失败');
+    SID=data.id; FPS=data.fps||25; DUR=data.duration||0;
+    $('#vtitle').textContent = data.title || '视频';
+    v.src = '/api/video/' + SID;
+    home.classList.add('hidden'); editor.classList.add('active');
+    IN=0; OUT=DUR; layout(); log('');
+  } catch (err) { setHint(err.message, true); }
+  finally { $('#go').disabled = false; }
+});
+v.addEventListener('loadedmetadata', () => { if(!DUR){ DUR=v.duration||0; OUT=DUR; layout(); } });
+
+function setHint(t,e){ hint.textContent=t; hint.className=e?'err':''; }
+function fmt(t){ if(t==null||isNaN(t))return '0:00'; const m=Math.floor(t/60), s=Math.floor(t%60); return m+':'+String(s).padStart(2,'0'); }
+function pct(t){ return DUR? Math.max(0,Math.min(100, t/DUR*100)) : 0; }
+
+/* ---------- 逐帧 / 播放 ---------- */
+const step = d => { v.pause(); v.currentTime = Math.max(0, Math.min(DUR, v.currentTime + d/FPS)); };
+$('#prev').onclick=()=>step(-1);
+$('#next').onclick=()=>step(1);
+document.addEventListener('keydown', e=>{
+  if(!editor.classList.contains('active')||e.target.tagName==='INPUT')return;
+  if(e.key==='ArrowLeft'){e.preventDefault();step(-1);}
+  if(e.key==='ArrowRight'){e.preventDefault();step(1);}
+  if(e.key===' '){e.preventDefault(); v.paused?v.play():v.pause();}
+});
+
+/* ---------- 时间轴(选片段) ---------- */
+function layout(){
+  $('#tlSel').style.left = pct(IN)+'%';
+  $('#tlSel').style.width = (pct(OUT)-pct(IN))+'%';
+  $('#hStart').style.left = pct(IN)+'%';
+  $('#hEnd').style.left = pct(OUT)+'%';
+  const len = Math.max(0, OUT-IN);
+  $('#selInfo').textContent = `已选 ${fmt(IN)} – ${fmt(OUT)}（${len.toFixed(1)} 秒）`;
+}
+v.addEventListener('timeupdate', ()=>{ $('#tlPlay').style.left = pct(v.currentTime)+'%'; });
+
+function dragHandle(which){
+  return e=>{
+    e.preventDefault();
+    const rect = tl.getBoundingClientRect();
+    const move = ev=>{
+      const x = (ev.touches?ev.touches[0].clientX:ev.clientX) - rect.left;
+      let t = Math.max(0, Math.min(DUR, x/rect.width*DUR));
+      if(which==='start'){ IN = Math.min(t, OUT-0.1); }
+      else { OUT = Math.max(t, IN+0.1); }
+      v.currentTime = (which==='start')?IN:OUT;  // 拖时预览该位置
+      layout();
+    };
+    const up = ()=>{ document.removeEventListener('pointermove',move); document.removeEventListener('pointerup',up); };
+    document.addEventListener('pointermove',move); document.addEventListener('pointerup',up);
+  };
+}
+$('#hStart').addEventListener('pointerdown', dragHandle('start'));
+$('#hEnd').addEventListener('pointerdown', dragHandle('end'));
+$('#setIn').onclick  = ()=>{ IN = Math.min(+v.currentTime.toFixed(3), OUT-0.1); layout(); };
+$('#setOut').onclick = ()=>{ OUT = Math.max(+v.currentTime.toFixed(3), IN+0.1); layout(); };
+
+/* ---------- 导出 ---------- */
+$('#grab').onclick = async ()=>{ busy('#grab',true); log('正在截图…'); await dl('/api/frame',{id:SID,time:+v.currentTime.toFixed(3)},'截图'); busy('#grab',false); };
+$('#clip').onclick = async ()=>{
+  if(OUT-IN < 0.1){ log('请先框选一段(拖蓝色把手)',true); return; }
+  busy('#clip',true); log('正在导出片段…'); await dl('/api/clip',{id:SID,start:IN,end:OUT},'片段'); busy('#clip',false);
+};
+function busy(sel,on){ const b=$(sel); b.disabled=on; }
+async function dl(api,body,label){
+  try{
+    const r=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const d=await r.json(); if(!r.ok) throw new Error(d.detail||'失败');
+    const a=document.createElement('a'); a.href=d.download; a.download=d.name; document.body.appendChild(a); a.click(); a.remove();
+    log(`✔ ${label}已保存：${d.name}（也在 桌面/视频素材）`);
+  }catch(err){ log('✖ '+err.message, true); }
+}
+$('#back').onclick=()=>{ editor.classList.remove('active'); home.classList.remove('hidden'); v.pause(); v.removeAttribute('src'); v.load(); setHint('',false); };
+function log(t,e){ const l=$('#log'); l.textContent=t||''; l.className=e?'err':''; }
+</script>
+</body>
+</html>
